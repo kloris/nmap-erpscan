@@ -235,12 +235,24 @@ match sapmpsp m|Certificate| p/SAP Mobile Platform Administration Secure Port/
 # https://www.coresecurity.com/system/files/publications/2016/05/corelabs-nmap-service-probes.txt
 #
 ##############################NEXT PROBE##############################
+# SAPDIAG: DIAG TERM_INI probe to extract SAP system info from login screen.
+# Sends a SAP GUI initialization packet (LE DP header + DIAG UserConnect +
+# SupportData). Server responds with login screen containing SID, hostname,
+# kernel version in ST_R3INFO items (APPL=\x10, ID=\x06).
 Probe TCP SAPDIAG q|\x00\x00\x01\x06\xff\xff\xff\xff\n\x00\x00\x00\x00\x00\x00\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff>\x00\x00\x00\x00\xff\xff\xff\xff\xff\xff                                        \x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00                    \x00\x00\x00\x00\x00\x00\x00\x00\xff\xff\xff\xff\x00\x00\x00\x00\x01\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x10\x00\x00\x00\x00\x00\x00\x10\x04\x02\x00\x0c\x00\x00\x00\x80\x00\x00\x04L\x00\x00\x13\x89\x10\x04\x0b\x00 \xff\x7f\xfe-\xda\xb77\xd6t\x08~\x13\x05\x97\x15\x97\xef\xf2?\x8d\x07p\xff\x0f\x00\x00\x00\x00\x00\x00\x00\x00|
 ports 3200-3299
 rarity 9
-softmatch sapgui m|^\x00\x00..\x00\x00\x11\x00\x00\x01\x00\x00.*\x10\x06\x02..(\w\w\w).*\x10\x06\x03..([\w._-]+).*\x10\x06\x29..(\d+)\x00(\d+)\x00(\d+)\x00|s p/SAP Dispatcher/ i/DB name $1/ h/$2/ v/release $4, patch level $5, database release $3/
+# Full login screen: extract SID (DBNAME), hostname (CPUNAME), kernel version
+# ST_R3INFO items: \x10\x06\x02=DBNAME(SID), \x10\x06\x03=CPUNAME, \x10\x06\x29=KERNEL_VERSION
+match sapdiag m|^\x00\x00.{2}.*\x10\x06\x02.{2}(\w{3}).*\x10\x06\x03.{2}([\w._-]+).*\x10\x06\x29.{2}(\d+)\x00(\d+)\x00(\d+)\x00|s p/SAP ABAP Dispatcher/ i/SID $1/ h/$2/ v/kernel $4, patch level $5, database release $3/
+# Login screen without kernel version (older systems may not send \x10\x06\x29)
+match sapdiag m|^\x00\x00.{2}.*\x10\x06\x02.{2}(\w{3}).*\x10\x06\x03.{2}([\w._-]+)|s p/SAP ABAP Dispatcher/ i/SID $1/ h/$2/
+# DIAG error response: "invalid gui connect data (location <host>_<SID>_<inst>-<wp>)"
+# Triggered when server rejects TERM_INI but still leaks system identity
+match sapdiag m|location (\S+?)_([A-Z][A-Z0-9]{2})_(\d\d)|s p/SAP ABAP Dispatcher/ i/SID $2, NR $3/ h/$1/
 
 ##############################NEXT PROBE##############################
+# SAPDISP: Empty NI frame to detect SAP Dispatcher (fallback detection)
 Probe TCP SAPDISP q|\x00\x00\x00\x00|
 ports 3200-3299
 rarity 9
